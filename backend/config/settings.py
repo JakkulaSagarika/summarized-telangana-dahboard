@@ -69,4 +69,5 @@ CORS_ALLOWED_ORIGINS = env('CORS_ALLOWED_ORIGINS')
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     'DEFAULT_PARSER_CLASSES': ['rest_framework.parsers.JSONParser'],
+    'EXCEPTION_HANDLER': 'analytics.exceptions.api_exception_handler',
 }

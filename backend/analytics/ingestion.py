@@ -118,7 +118,7 @@ def typed_cell(value):
 
 
 def dataset_info(path):
-    relative = path.relative_to(REPO_ROOT).as_posix()
+    relative = path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.name
     lower = relative.lower()
     if 'all-india' in lower:
         sector, scope = 'crops_national', SourceDataset.Scope.NATIONAL
@@ -137,6 +137,8 @@ def dataset_info(path):
         sector, scope = 'mobility', SourceDataset.Scope.TELANGANA
     elif 'rainfall' in lower:
         sector, scope = 'rainfall', SourceDataset.Scope.TELANGANA
+    elif 'schemedata' in lower or 'construction_workers_welfare' in lower:
+        sector, scope = 'construction_workers_welfare', SourceDataset.Scope.TELANGANA
     else:
         sector, scope = 'other', SourceDataset.Scope.TELANGANA
     return relative, sector, scope
@@ -280,7 +282,21 @@ def _period_for_row(row, fallback):
     for key, value in row.items():
         if key and ('year' in str(key).lower()) and value is not None and str(value).strip():
             return str(value).strip()
+    date_value = next((value for key, value in row.items() if key and str(key).strip().lower() == 'date'), None)
+    parsed_date = _parse_rainfall_date(date_value)
+    if parsed_date:
+        return parsed_date
     return fallback or None
+
+
+def _parse_rainfall_date(value):
+    text = str(value or '').strip()
+    for date_format in ('%d-%m-%Y', '%d-%m-%Y %H:%M', '%d-%b-%y', '%Y-%m-%d', '%Y/%m/%d'):
+        try:
+            return datetime.strptime(text, date_format).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def _district_value(row):
@@ -509,6 +525,55 @@ def _health_aggregates(path):
     return rows_seen
 
 
+def _construction_workers_aggregates(path):
+    """Yield safe scheme catalog rows and aggregated benefit counts only.
+
+    The worker sheet includes direct identifiers, bank/payment details, and
+    claim narratives. Those fields are excluded because the generic district
+    API returns record payloads without authentication.
+    """
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    for sheet_name, record_type in (('Scheme', 'scheme_catalog'), ('SubScheme', 'subscheme_catalog')):
+        sheet = workbook[sheet_name]
+        iterator = sheet.iter_rows(values_only=True)
+        headers = next(iterator, ())
+        keys = [str(value).strip() if value is not None else '' for value in headers]
+        for row_number, row in enumerate(iterator, start=2):
+            raw, values = _raw_values(keys, row)
+            if any(value is not None for value in raw.values()):
+                yield sheet_name, row_number, '', record_type, None, None, raw, values
+
+    sheet = workbook['Worker_scheme_data']
+    iterator = sheet.iter_rows(values_only=True)
+    headers = next(iterator, ())
+    indexes = {str(value).strip(): i for i, value in enumerate(headers) if value is not None}
+    groups = {}
+    for row_number, row in enumerate(iterator, start=2):
+        if not any(value is not None and str(value).strip() for value in row):
+            continue
+        year_value = row[indexes['reg_year']] if indexes['reg_year'] < len(row) else None
+        try:
+            year = int(year_value)
+            if year < 1900 or year > 2100:
+                year = None
+        except (TypeError, ValueError):
+            year = None
+
+        key = year
+        group = groups.setdefault(key, {'source_row': row_number, 'count': 0})
+        group['count'] += 1
+
+    for year, group in sorted(groups.items(), key=lambda item: item[0] or 0):
+        values = {
+            'aggregate_level': 'registration_year',
+            'registration_year': year,
+            'source_row_count': group['count'],
+            'privacy_note': 'Year-level source-record count only; worker, location, scheme selection, contact, bank, payment and claim details were not stored.',
+        }
+        yield 'Worker_scheme_data', group['source_row'], str(year), 'scheme_benefit_aggregate', None, str(year) if year else None, values, values.copy()
+    workbook.close()
+
+
 def _read_records(path, fallback_period):
     if path.suffix.lower() == '.csv':
         handle, reader = _csv_rows(path)
@@ -530,6 +595,9 @@ def _read_records(path, fallback_period):
     if 'health department' in path.name.lower():
         yield from _health_aggregates(path)
         return
+    if 'schemedata' in path.name.lower() or 'construction_workers_welfare' in path.as_posix().lower():
+        yield from _construction_workers_aggregates(path)
+        return
     workbook = load_workbook(path, read_only=True, data_only=True)
     for sheet in workbook.worksheets:
         iterator = sheet.iter_rows(values_only=True)
@@ -545,8 +613,10 @@ def _read_records(path, fallback_period):
             yield sheet.title, row_number, '', 'row', source_district, period, raw, values
 
 
-def import_source_file(path, aliases, dry_run=False, row_limit=None):
+def import_source_file(path, aliases, dry_run=False, row_limit=None, source_key=None):
     relative, sector, scope = dataset_info(path)
+    if source_key:
+        relative = source_key
     content = path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
     years = file_years(path)
@@ -554,6 +624,20 @@ def import_source_file(path, aliases, dry_run=False, row_limit=None):
     if path.name.lower().startswith('health department'):
         period_label = '2025-09 to 2026-06'
         years = [f'{y:04d}-{m:02d}' for y, start, end in [(2025, 9, 12), (2026, 1, 6)] for m in range(start, end + 1)]
+    if 'ev_charging_stations_details_april_2024' in path.name.lower():
+        period_label = 'April 2024'
+        years = ['2024']
+    if sector == 'construction_workers_welfare':
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        sheet = workbook['Worker_scheme_data']
+        iterator = sheet.iter_rows(values_only=True)
+        headers = next(iterator, ())
+        indexes = {str(value).strip(): i for i, value in enumerate(headers) if value is not None}
+        years = sorted({str(int(row[indexes['reg_year']])) for row in iterator
+                        if indexes.get('reg_year') is not None and indexes['reg_year'] < len(row)
+                        and isinstance(row[indexes['reg_year']], (int, float))})
+        workbook.close()
+        period_label = f"Registration years {years[0]} to {years[-1]}" if years else ''
     if 'All-India' in path.name:
         with path.open(encoding='utf-8-sig', newline='') as handle:
             headers = next(csv.reader(handle), [])
@@ -566,20 +650,49 @@ def import_source_file(path, aliases, dry_run=False, row_limit=None):
         count = 0
         physical_source_rows = 0
         source_row_keys = set()
+        observed_periods = set()
+        invalid_rainfall_dates = 0
+        construction_year_counts = Counter()
+        construction_schemes = []
+        construction_subschemes = []
         for record in _read_records(path, period_label):
-            sheet, row_number, _, record_type, _, _, _, values = record
+            sheet, row_number, _, record_type, _, period, raw, values = record
             count += 1
-            if record_type == 'health_monthly_aggregate':
+            if record_type in ('health_monthly_aggregate', 'scheme_benefit_aggregate'):
                 physical_source_rows += int(values.get('source_row_count') or 0)
             elif 'birthdeath' in path.name.lower():
                 source_row_keys.add((sheet, row_number))
             else:
                 physical_source_rows += 1
+            if sector == 'rainfall':
+                if period:
+                    observed_periods.add(str(period))
+                elif raw.get('date'):
+                    invalid_rainfall_dates += 1
+            if record_type == 'scheme_benefit_aggregate':
+                construction_year_counts[str(values.get('registration_year') or 'unknown')] += int(values.get('source_row_count') or 0)
+            elif record_type == 'scheme_catalog':
+                construction_schemes.append(values)
+            elif record_type == 'subscheme_catalog':
+                construction_subschemes.append(values)
             if row_limit and count >= row_limit:
                 break
         if 'birthdeath' in path.name.lower():
             physical_source_rows = len(source_row_keys)
+        if sector == 'rainfall' and observed_periods:
+            years = sorted({period[:4] for period in observed_periods})
         return {'file': relative, 'status': 'dry-run', 'source_rows': physical_source_rows, 'imported_records': count, 'years': years}
+
+    existing_at_path = SourceDataset.objects.filter(relative_path=relative).first()
+    if existing_at_path:
+        if existing_at_path.content_sha256 == digest:
+            return {
+                'file': relative, 'status': 'already_imported' if existing_at_path.status == SourceDataset.Status.IMPORTED else existing_at_path.status,
+                'source_rows': existing_at_path.source_row_count,
+                'imported_records': existing_at_path.imported_record_count,
+                'years': existing_at_path.data_years,
+            }
+        raise ValueError(f'Source path already exists with different or non-imported content: {relative}; choose a new source key to preserve the existing dataset.')
 
     existing_duplicate = SourceDataset.objects.filter(
         content_sha256=digest,
@@ -624,20 +737,36 @@ def import_source_file(path, aliases, dry_run=False, row_limit=None):
         birthdeath_source_rows = set()
         parsed_records = 0
         imported = 0
+        observed_periods = set()
+        invalid_rainfall_dates = 0
+        construction_year_counts = Counter()
+        construction_schemes = []
+        construction_subschemes = []
         for sheet, row_number, record_key, record_type, district_name, period, raw, values in _read_records(path, period_label):
             parsed_records += 1
             if row_limit and parsed_records > row_limit:
                 parsed_records -= 1
                 break
-            if record_type == 'health_monthly_aggregate':
+            if record_type in ('health_monthly_aggregate', 'scheme_benefit_aggregate'):
                 source_rows += int(values.get('source_row_count') or 0)
             elif 'birthdeath' in path.name.lower():
                 birthdeath_source_rows.add((sheet, row_number))
             else:
                 source_rows += 1
+            if sector == 'rainfall':
+                if period:
+                    observed_periods.add(str(period))
+                elif raw.get('date'):
+                    invalid_rainfall_dates += 1
+            if record_type == 'scheme_benefit_aggregate':
+                construction_year_counts[str(values.get('registration_year') or 'unknown')] += int(values.get('source_row_count') or 0)
+            elif record_type == 'scheme_catalog':
+                construction_schemes.append(values)
+            elif record_type == 'subscheme_catalog':
+                construction_subschemes.append(values)
             district = _resolve(district_name, cache, unmapped)
             if district:
-                coverage[district.name] += 1
+                coverage[district.name] += int(values.get('source_row_count') or 1) if record_type == 'scheme_benefit_aggregate' else 1
                 _update_aggregate(aggregates, sector, values, district, period, record_type)
             objects.append(DatasetRecord(
                 source_dataset=source,
@@ -660,6 +789,17 @@ def import_source_file(path, aliases, dry_run=False, row_limit=None):
             imported += len(objects)
         if 'birthdeath' in path.name.lower():
             source_rows = len(birthdeath_source_rows)
+        if sector == 'rainfall' and observed_periods:
+            date_values = sorted(observed_periods)
+            years = sorted({value[:4] for value in date_values})
+            period_label = f'{date_values[0]} to {date_values[-1]}'
+            source.data_years = years
+            source.period_label = period_label
+            if invalid_rainfall_dates:
+                source.issues.append(f'{invalid_rainfall_dates} source rows have unparsed dates; raw date strings were retained and observation periods left blank.')
+        if sector == 'construction_workers_welfare' and years:
+            source.data_years = years
+            source.period_label = period_label
         for raw_label in unmapped:
             normalized = normalize_district(raw_label)
             if not normalized:
@@ -681,6 +821,17 @@ def import_source_file(path, aliases, dry_run=False, row_limit=None):
             'rows_without_district': source_rows - sum(coverage.values()) - sum(unmapped.values()),
         }
         source.state_aggregates = _serialize_aggregates(sector, aggregates)
+        if sector == 'construction_workers_welfare':
+            source.state_aggregates = {
+                'source_records_by_registration_year': [
+                    {'year': year, 'source_record_count': count}
+                    for year, count in sorted(construction_year_counts.items())
+                ],
+                'scheme_catalog': construction_schemes,
+                'subscheme_catalog': construction_subschemes,
+                'privacy_note': 'Worker sheet is represented only as counts by registration year; claimant-level and location-level values are not exposed.',
+            }
+        source.issues = list(source.issues or [])
         if row_limit:
             source.issues = [f'Partial import limited to first {row_limit} rows.']
         source.imported_at = __import__('django.utils.timezone', fromlist=['now']).now()

@@ -14,6 +14,7 @@ class Command(BaseCommand):
         parser.add_argument('--only', help='Import only files whose repository-relative path contains this text.')
         parser.add_argument('--limit', type=int, help='Import at most this many source records per file (for local smoke checks).')
         parser.add_argument('--skip-boundaries', action='store_true', help='Do not process the district boundary shapefile.')
+        parser.add_argument('--file', action='append', help='Import a supplied CSV/XLSX file without copying it into data/raw/; may be repeated.')
 
     def handle(self, *args, **options):
         if options['limit'] is not None and options['limit'] < 1:
@@ -40,20 +41,34 @@ class Command(BaseCommand):
                 ).select_related('district')
             }
 
-        files = sorted(path for path in RAW_ROOT.rglob('*') if path.is_file() and path.suffix.lower() in {'.csv', '.xlsx'})
-        if options['only']:
-            files = [path for path in files if options['only'].casefold() in path.relative_to(RAW_ROOT.parent.parent).as_posix().casefold()]
+        if options['file']:
+            if options['only']:
+                raise CommandError('--file cannot be combined with --only.')
+            files = []
+            for supplied in options['file']:
+                path = Path(supplied).expanduser().resolve()
+                if not path.is_file() or path.suffix.lower() not in {'.csv', '.xlsx'}:
+                    raise CommandError(f'Not a readable CSV/XLSX source file: {path.name}')
+                relative = path.name.casefold()
+                category = 'construction_workers_welfare' if 'schemedata' in relative else 'rainfall' if 'rainfall' in relative else 'other'
+                files.append((path, f'provided/{category}/{path.name}'))
+        else:
+            paths = sorted(path for path in RAW_ROOT.rglob('*') if path.is_file() and path.suffix.lower() in {'.csv', '.xlsx'})
+            if options['only']:
+                paths = [path for path in paths if options['only'].casefold() in path.relative_to(RAW_ROOT.parent.parent).as_posix().casefold()]
+            files = [(path, None) for path in paths]
         if not files:
             raise CommandError('No matching CSV or XLSX sources were found.')
 
         total_source = 0
         total_imported = 0
-        for path in files:
+        for path, source_key in files:
             result = import_source_file(
                 path,
                 aliases,
                 dry_run=options['dry_run'],
                 row_limit=options['limit'],
+                source_key=source_key,
             )
             total_source += result.get('source_rows', 0)
             total_imported += result.get('imported_records', 0)

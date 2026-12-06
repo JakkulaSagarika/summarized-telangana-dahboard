@@ -1,6 +1,6 @@
 # Source data and boundary audit
 
-Inspected on 2026-12-02. Source files under `data/raw/` and `data/shapefile/` were read only. CSV types below are inferred from populated values (CSV has no declared types); numeric-looking values should still be parsed with validation because blanks, units, notes, and malformed values may occur.
+Inspected on 2026-12-05. Source files were read only. CSV types below are inferred from populated values (CSV has no declared types); numeric-looking values should still be parsed with validation because blanks, units, notes, and malformed values may occur.
 
 ## Dataset inventory
 
@@ -26,6 +26,9 @@ Inspected on 2026-12-02. Source files under `data/raw/` and `data/shapefile/` we
 | `data/raw/BirthDeathData.xlsx` | 4 sheets | `BIRTH COUNT` and `DEATH_COUNT`: district/entity names are text; total, male and female counts are numeric, split by district, gram panchayat, municipality and municipal corporation. `GRAM PANCHAYAT`: district/GP names are text; birth/death and male/female counts are numeric. `MUNICIPALITY`: district/municipality names are text; birth/death and male/female counts are numeric. `MUNICIPAL CORPORATIN`: district/corporation names are text; birth/death and male/female counts are numeric. | Workbook has no visible year field; headers repeat in side-by-side blocks and contain spelling/spacing inconsistencies |
 | `data/raw/Telangana Health Department(1).xlsx` | 10 sheets | Each sheet has `date` (date), `districtName`, `facilityName`, `uniqueId`, `gender`, and `RBC`, `Thrombocytes`, `WBC` (text/numeric values); `age` is mixed text/numeric. | Sheets `2025_09`…`2026_06`; imported as month-by-district aggregates only. Individual IDs, age, gender, facility, and lab results are not stored or returned by APIs. |
 | `data/raw/rainfall_combined_output.csv` | unavailable | Not inspectable as CSV | This file contains a Git LFS pointer (declared payload size 71,811,815 bytes), not the dataset content |
+| User-supplied `rainfall_combined_output.csv` | 1,084,267 rows | `district`, `mandal`, `date` text; `rainfall`, `temp_min`, `temp_max`, `humidity_min`, `humidity_max`, `wind_speed_min`, `wind_speed_max` numeric-looking values | Parsed observation dates span 2018–2022; source does not declare measurement units. 46 distinct district spellings/labels occur. Exact duplicate rows and repeated district/mandal/date keys are present. |
+| User-supplied `SchemeData.xlsx` — `Worker_scheme_data` | 20,000 rows | 64 columns. Codes and status fields are numeric; `amount` is numeric or blank; date columns are Excel dates; location, claim and descriptive columns are text/mixed. The sheet contains worker/application identifiers, names, Aadhaar/mobile, bank/payment data, and claim details. | `reg_year` spans 2009–2025; applied/payment dates span 2007–2026 / 2018–2026. No explicit amount unit or reporting-period definition. See privacy-safe import treatment below. |
+| User-supplied `SchemeData.xlsx` — `Scheme`, `SubScheme` | 13 / 26 rows | `Scheme`: `scheme_code`, `scheme_desc`, `scheme_type`. `SubScheme`: `scheme_code`, `subscheme_code`, `subscheme_desc`, `amount`, `rate`, `relation_code`. Codes/amounts are numeric; descriptions/types are text; several reference amount/rate fields are blank. | No reporting period or declared unit. All worker-sheet scheme/subscheme code pairs resolve to these reference sheets. |
 
 ## District boundary shapefile
 
@@ -56,7 +59,7 @@ District labels in `DISTRICT_N` (33): Adilabad; Bhadradri Kothagudem; Hanumakond
 
 Inspected/imported on 2026-12-02. Original files under `data/raw/` and the source shapefile were not modified. The repeatable importer reads CSV and Excel sources and records source paths, file names, content hashes, source rows/sheets, raw values, parsed values, period/year metadata, district labels, coverage, and import issues. Blank source values are represented as JSON `null`; no missing values are filled with zero. District boundaries are converted from EPSG:32644 to WGS84 and saved as `data/processed/telangana_districts.geojson`; the source shapefile remains intact.
 
-The completed PostgreSQL import reported **357,395 source rows and 349,536 imported records**. It created 33 current `District` rows, source catalog entries for the data files and boundary, and a reviewed district alias list. The 19 primary source datasets with available content were imported; `literacy.csv` was marked as duplicate content/schema and skipped, and rainfall was unavailable because the file contains only a Git LFS pointer. The national crop dataset was retained with `scope=national`; Telangana state and district APIs exclude it.
+The baseline PostgreSQL import on 2026-12-02 reported **357,395 source rows and 349,536 imported records**. It created 33 current `District` rows, source catalog entries for the data files and boundary, and a reviewed district alias list. At that time, 19 primary source datasets with available content were imported; `literacy.csv` was marked as duplicate content/schema and skipped, and the repository rainfall file was unavailable because it contained only a Git LFS pointer. The national crop dataset was retained with `scope=national`; Telangana state and district APIs exclude it. New user-supplied sources were imported separately as detailed below.
 
 `DatasetRecord` is a reusable source-faithful observation store with flexible JSON payloads rather than sector-specific assumptions. District coverage is recorded per source, so a missing district in a source is not treated as zero. Aliases normalize only labels with reviewed mappings. Warangal Rural/Urban and other historical or compound labels are left unresolved where a verified current-boundary crosswalk is unavailable; historical values are never divided among successor districts.
 
@@ -71,6 +74,18 @@ The completed PostgreSQL import reported **357,395 source rows and 349,536 impor
 - `rainfall_combined_output.csv` could not be imported: it is a Git LFS pointer with no local payload. `literacy.csv` duplicates `education/literacy_literacy_rate.csv` and was skipped.
 - District geometry is stored in PostgreSQL JSONB for portability and served as GeoJSON. The current database lacks the PostGIS extension, so native geometry columns and spatial indexes are not active yet.
 
+### User-supplied Rainfall and Construction Workers Welfare sources
+
+The supplied files were inspected without changing the originals. They are passed to the importer with `--file` and cataloged under `provided/rainfall/rainfall_combined_output.csv` and `provided/construction_workers_welfare/SchemeData.xlsx`; their source filenames and SHA-256 hashes are retained. The prior Git LFS pointer at `data/raw/rainfall_combined_output.csv` remains untouched. Importing the same source key and hash again is idempotent; reusing a source key with different content is rejected so an existing dataset is not silently replaced.
+
+Rainfall is imported row by row (**1,084,267 source rows and 1,084,267 stored records**), retaining raw cells, typed numeric values, original source row, district/mandal labels and parsed ISO observation date. All source dates parsed from `DD-MM-YYYY`, `DD-MM-YYYY HH:MM`, or `DD-Mon-YY`; the period is 2018-01-01 through 2022-09-30. Blank counts are 2 mandal, 4 each temperature field, 53 minimum-humidity, 49 maximum-humidity, 49,118 minimum-wind, and 13,761 maximum-wind cells. Rainfall has no blanks. The source does not specify measurement units, so none are inferred. It has 7,018 exact duplicate rows and additional repeated district/mandal/date keys with differing values; source rows are preserved. Values include `-1` sentinels; observed ranges include rainfall 0–391, minimum temperature 2.7–87.6, maximum temperature -1–47.9, humidity -1–100, minimum wind -1–31.3, and maximum wind -1–234.4. Three temperature and 156 humidity min/max pairs are inverted. These values are preserved but need source-owner interpretation before analytical use. The source has 46 distinct district labels: 1,019,435 rows map through reviewed aliases to 33 current districts; 64,832 rows with seven labels remain unresolved: `Yadadri-Bhongir`, `Warangal (U)`, `Warangal (R)`, `Mulug`, `Warangal Rural`, `Warangal Urban`, and `Hanumakkonda`.
+
+The scheme workbook has 20,000 worker rows plus 13 scheme and 26 subscheme reference rows. All worker rows have a numeric registration year (2009–2025), and all scheme/subscheme pairs match the workbook catalogs. The worker sheet has no direct text district column: `station` has 398 distinct location labels and `distcode` is an undocumented numeric code, so neither is treated as a verified district mapping. Amount is populated in 16,739 rows and blank in 3,261; its unit is not stated. To avoid persisting claimant-level information into the unauthenticated generic record API, the database stores only counts grouped by registration year, plus the two non-personal scheme catalogs. Worker IDs, application numbers, names, Aadhaar/mobile, bank/payment fields, free-text claims and locations are not stored. The **20,000 worker source rows reconcile to the year-count total; 39 catalog rows are also stored**, for 20,039 source rows and 56 persisted records. This preserves statewide time-series counts but does not provide district or scheme-level worker counts.
+
+Worker-sheet headers (64): `worker_id`, `application_no`, `scheme_code`, `subscheme_code`, `amount`, `mode_payment`, `bank_name`, `branch_name`, `station`, `payment_receipt`, `alocode`, `date_payment`, `dept_accno`, `reg_year`, `benefit_status`, `trno`, `claim_data_details`, `remark`, `claim_verification`, `acl_code`, `dcl_code`, `verified_date`, `approved_date`, `screening_committe`, `instrument_no`, `payment_date`, `department_bank_name`, `department_bank_branch_name`, `ifsc_code`, `dcl_remark`, `applied_date`, `screeningcommittesignfile`, `incident_date`, `distcode`, `proceeding_go`, `created_dt`, `created_by`, `modified_dt`, `modified_by`, `applicant_mobile`, `beneficiary_aadhar`, `sms_status`, `sms_message`, `worker_aadhar`, `forwarded_by`, `forwarded_dt`, `beneficiary_uuid`, `beneficiary_details`, `worker_sha1`, `beneficiary_sha1`, `batch_reqid`, `batch_req_date`, `batch_req_by`, `batch_req_clm_status`, `batch_init_date`, `batch_init_by`, `batch_trans_date`, `batch_trans_by`, `batch_trnx_ref_no`, `scheme_turn`, `processed_dates`, `processed_remarks`, `bdrn_number`, `beneficiary_name`.
+
+The generic sector API includes these sources as `rainfall` and `construction_workers_welfare`. Rainfall records are available through district statistics where a district alias was resolved. Construction-worker year counts and scheme catalogs are included in state statistics; no worker-level endpoint or district assignment was added.
+
 ### Models and API
 
 - `District`: current boundary name, slug, GeoJSON geometry and source attributes.
@@ -81,10 +96,15 @@ The completed PostgreSQL import reported **357,395 source rows and 349,536 impor
 Available read-only endpoints:
 
 - `GET /api/health/` — service health.
-- `GET /api/statistics/?sector=agriculture` — source-aware Telangana aggregates and coverage; optional sector filter; national scope excluded.
+- `GET /api/sectors/` — nine planned sector keys and current source availability.
+- `GET /api/statistics/?sector=agriculture&year=2019-20` — source-aware state aggregates and coverage; planned sector keys and calendar/fiscal year filters; national scope excluded.
 - `GET /api/districts/` — current district list, geometry flag and per-source data coverage.
 - `GET /api/districts/geojson/` — district boundary FeatureCollection.
-- `GET /api/districts/<slug>/statistics/?sector=education&limit=100&offset=0` — paginated source-faithful records and coverage. Health entries are aggregated district-month records only.
+- `GET /api/districts/<slug>/statistics/?sector=education&year=2021&limit=100&offset=0` — paginated district records and coverage.
+- `GET /api/administrative/summary/` — district inventory and source-observed municipality, gram panchayat, and municipal corporation counts.
+- `GET /api/administrative/units/?type=gram_panchayat&district=adilabad` — paginated source-listed administrative entities.
+
+See [docs/api.md](api.md) for the data model, all query parameters, normalized errors, and source completeness limits. Health is returned only as district-month aggregates; the worker welfare API returns year-level counts and non-personal catalogs.
 
 ### Reproduction commands
 
@@ -93,9 +113,11 @@ python backend/manage.py migrate
 python backend/manage.py import_datasets --dry-run
 python backend/manage.py import_datasets
 python backend/manage.py import_district_boundaries
+python backend/manage.py import_datasets --dry-run --skip-boundaries --file /path/to/rainfall_combined_output.csv --file /path/to/SchemeData.xlsx
+python backend/manage.py import_datasets --skip-boundaries --file /path/to/rainfall_combined_output.csv --file /path/to/SchemeData.xlsx
 ```
 
-`import_datasets --only literacy` can target a path substring, `--limit N` supports small smoke imports, and `--skip-boundaries` skips shape processing. Reimports replace a source's prior imported rows and are repeatable; identical source content is cataloged as duplicate rather than loaded twice.
+`import_datasets --only literacy` can target a path substring, `--limit N` supports small smoke imports, and `--skip-boundaries` skips shape processing. Reimporting an already-imported source key with the same hash skips it; reusing that key with different content is rejected. Identical content under a different key is cataloged as a duplicate rather than loaded twice.
 
 ## Suggested structure
 

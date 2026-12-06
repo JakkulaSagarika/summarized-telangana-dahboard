@@ -68,17 +68,7 @@ The flexible observation model supports varying source grains without assuming a
 
 ## API
 
-Run the backend, then use:
-
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/health/` | Health check |
-| `GET /api/statistics/?sector=agriculture` | State-level source aggregates and coverage; optional sector filter |
-| `GET /api/districts/` | Current districts and per-source data coverage |
-| `GET /api/districts/geojson/` | Current district boundaries as GeoJSON |
-| `GET /api/districts/<slug>/statistics/?sector=education&limit=100&offset=0` | Paginated district records and coverage |
-
-Responses preserve source-level scope and coverage. The district detail endpoint limits pages to 500 records. Health responses contain only aggregated district-month records.
+Run the backend and use the [API and architecture guide](docs/api.md) for sector, state, district, year, and administrative endpoints, response formats, and source limitations. Every API response is read-only; missing source data is reported as unavailable rather than zero.
 
 ## Frontend
 
@@ -92,4 +82,4 @@ Vite normally serves on `http://127.0.0.1:5173` and proxies `/api/` requests to 
 
 ## Current import result
 
-The reviewed import completed with 357,395 source rows and 349,536 stored records. `literacy.csv` is a duplicate of the education literacy file and was skipped. The rainfall CSV is a Git LFS pointer without its payload and could not be imported. The all-India crop source remains cataloged as national data, separate from Telangana. See the audit for unresolved district labels, years missing from sources, data inconsistencies and geometry/PostGIS status.
+The baseline import completed with 357,395 source rows and 349,536 stored records. The subsequently supplied rainfall source added 1,084,267 rows/records. `SchemeData.xlsx` added 20,039 source rows as 56 privacy-safe records (year-level counts and non-personal catalogs). Both sources are available through the existing sector statistics API. The original Git LFS rainfall pointer remains untouched. `literacy.csv` is a duplicate of the education literacy file and was skipped; the all-India crop source remains cataloged as national data, separate from Telangana. See the audit for coverage and data-quality limitations.
