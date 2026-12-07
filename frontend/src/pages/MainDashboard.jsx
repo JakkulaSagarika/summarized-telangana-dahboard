@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import { GeoJSON, MapContainer, useMap } from 'react-leaflet';
 import {
@@ -134,32 +134,86 @@ function LoadingPanel({ children }) {
 }
 
 function SectorConstellation() {
+  const navigate = useNavigate();
+  const [selectedSector, setSelectedSector] = useState(null);
   const cx = 180;
   const cy = 183;
   const points = dashboardSectors.map((sector, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2 / dashboardSectors.length);
-    return { ...sector, x: cx + Math.cos(angle) * 126, y: cy + Math.sin(angle) * 138 };
+    return { ...sector, x: cx + Math.cos(angle) * 132, y: cy + Math.sin(angle) * 143 };
   });
+  const comparisons = [
+    { from: 'rainfall', to: 'agriculture', type: 'supported', label: 'Supported comparison: Rainfall and Agriculture. Select either sector, then activate the other to open its analytics.' },
+    { from: 'education', to: 'literacy', type: 'supported', label: 'Supported comparison: Education and Literacy. Select either sector, then activate the other to open its analytics.' },
+    { from: 'rainfall', to: 'crop_analytics', type: 'potential', label: 'Potential comparison only: Rainfall and Crop Analytics. Reporting periods and district coverage need validation; no comparison is established.' },
+  ];
+  const supportedPartners = selectedSector
+    ? comparisons.filter((item) => item.type === 'supported' && (item.from === selectedSector || item.to === selectedSector))
+      .map((item) => item.from === selectedSector ? item.to : item.from)
+    : [];
+  const comparisonFor = (left, right) => comparisons.find((item) =>
+    (item.from === left && item.to === right) || (item.from === right && item.to === left));
+  const sectorLabel = (key) => dashboardSectors.find((item) => item.key === key)?.label || key;
+  const onSectorActivate = (sector) => {
+    const isSupportedRelated = supportedPartners.includes(sector.key);
+    if (selectedSector === sector.key || isSupportedRelated) {
+      navigate(`/districts?sector=${sector.key}`);
+      return;
+    }
+    setSelectedSector(sector.key);
+  };
   const labelLines = {
     'Birth & Death': ['Birth & Death'], 'EV Stations': ['EV Stations'],
     'Construction Workers Welfare': ['Construction', 'Workers Welfare'], 'Crop Analytics': ['Crop Analytics'],
   };
-  return <div className="constellation-visual" role="group" aria-label="Telangana sector constellation">
+  return <>
+    <div className="constellation-visual" role="group" aria-label="Telangana Development Network" aria-describedby="network-legend">
     <svg className="constellation-lines" viewBox="0 0 360 365" aria-hidden="true">
       <circle cx={cx} cy={cy} r="139" className="constellation-orbit" />
       <circle cx={cx} cy={cy} r="102" className="constellation-orbit faint" />
-      {points.map((sector) => <line key={`line-${sector.key}`} x1={cx} y1={cy} x2={sector.x} y2={sector.y} stroke={sector.color} className="constellation-link" />)}
+      {comparisons.map((comparison) => {
+        const from = points.find((sector) => sector.key === comparison.from);
+        const to = points.find((sector) => sector.key === comparison.to);
+        const isActive = comparison.type === 'supported' && (selectedSector === from.key || selectedSector === to.key);
+        return <line key={`${comparison.from}-${comparison.to}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+          className={`network-connection network-connection-${comparison.type}${isActive ? ' is-active' : ''}`} />;
+      })}
     </svg>
-    <div className="constellation-center"><strong>TS</strong><span>TELANGANA</span></div>
+    <div className="constellation-center" aria-label="Telangana, central node"><strong>TS</strong><span>TELANGANA</span></div>
     {points.map((sector) => {
       const lines = labelLines[sector.label] || [sector.label];
-      return <Link key={sector.key} to={`/districts?sector=${sector.key}`} className="constellation-node"
-        aria-label={`Open ${sector.label} dashboard`} style={{ left: `${(sector.x / 360) * 100}%`, top: `${(sector.y / 365) * 100}%`, '--sector-color': sector.color }}>
+      const isSelected = selectedSector === sector.key;
+      const isRelated = supportedPartners.includes(sector.key);
+      const potential = selectedSector && comparisonFor(selectedSector, sector.key)?.type === 'potential';
+      const relationshipHints = comparisons.filter((item) => item.from === sector.key || item.to === sector.key)
+        .map((item) => `${item.type === 'supported' ? 'Supported comparison' : 'Potential comparison'} with ${sectorLabel(item.from === sector.key ? item.to : item.from)}${item.type === 'potential' ? ' (validation needed)' : ''}`);
+      const tooltip = [
+        isRelated
+          ? `Supported comparison with ${sectorLabel(selectedSector)}. Activate to open ${sector.label} analytics.`
+          : potential
+            ? `Potential relationship with ${sectorLabel(selectedSector)}; more data and validation are needed. Activate to select ${sector.label}.`
+            : `${sector.label}. Activate to highlight this sector${isSelected ? ' again to open its analytics' : ''}.`,
+        ...relationshipHints,
+      ].join(' · ');
+      return <button type="button" key={sector.key}
+        className={`constellation-node${isSelected ? ' is-selected' : ''}${isRelated ? ' is-related' : ''}${selectedSector && !isSelected && !isRelated ? ' is-muted' : ''}`}
+        aria-label={tooltip} aria-pressed={isSelected} title={tooltip}
+        onClick={() => onSectorActivate(sector)}
+        style={{ left: `${(sector.x / 360) * 100}%`, top: `${(sector.y / 365) * 100}%`, '--sector-color': sector.color }}>
         <span className="constellation-node-dot" aria-hidden="true">{sector.icon}</span>
         <span className="constellation-label">{lines.map((line) => <span key={line}>{line}</span>)}</span>
-      </Link>;
+      </button>;
     })}
-  </div>;
+    </div>
+    <div className="network-legend" id="network-legend" aria-label="Connection legend">
+      <span><i className="network-legend-line is-supported" />Supported comparison</span>
+      <span><i className="network-legend-line is-potential" />Potential; validation needed</span>
+      <span><i className="network-legend-line is-independent" />No line: no comparison shown</span>
+    </div>
+    <p className="constellation-note" aria-live="polite">{selectedSector
+      ? `${sectorLabel(selectedSector)} selected${supportedPartners.length ? ` · related: ${supportedPartners.map(sectorLabel).join(', ')}` : ' · no supported comparison shown'}. Select it again to open its analytics, or select a supported related sector to open that sector's analytics.`
+      : 'Select a sector to highlight it and see supported comparisons. Select it again to open its analytics.'}</p>
+  </>;
 }
 
 function SectorKpiCard({ sector, sources, year }) {
@@ -514,7 +568,7 @@ export default function MainDashboard({ year, setYear, onYearsChange, showVisual
       <article className="three-column-panel constellation-panel">
         <SectionHeading eyebrow="Explore connected sectors" title="Sector Constellation" />
         <SectorConstellation />
-        <p className="constellation-note">Select a sector to open its existing data view.</p>
+        <Link className="sector-connections-link" to="/sector-connections">Explore All Sector Connections →</Link>
       </article>
 
       <article className="three-column-panel main-map-panel">
