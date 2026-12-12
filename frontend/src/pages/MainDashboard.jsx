@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import { GeoJSON, MapContainer, useMap } from 'react-leaflet';
 import {
@@ -323,6 +323,7 @@ function HistoricalTrend({ sources, loading, year }) {
 }
 
 export default function MainDashboard({ year, setYear, onYearsChange, showVisualizations = true }) {
+  const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [admin, setAdmin] = useState(null);
   const [districts, setDistricts] = useState([]);
@@ -519,7 +520,11 @@ export default function MainDashboard({ year, setYear, onYearsChange, showVisual
 
       <article className="three-column-panel main-map-panel">
         <SectionHeading eyebrow={`${boundaryCount || 'Current'} district boundaries`} title="Telangana Map" action={<span className="panel-count">{boundaryCount ? fmt(boundaryCount) : '—'} districts</span>} />
-        <div className="main-map-wrap"><TelanganaMap data={boundaries} selectedSlug={selectedSlug} onSelect={setSelectedSlug} error={mapError} loading={!boundaries && !mapError} /></div>
+        <div className="main-map-wrap"><TelanganaMap data={boundaries} selectedSlug={selectedSlug} onSelect={(slug) => {
+          if (!slug) return;
+          setSelectedSlug(slug);
+          navigate(`/districts?district=${encodeURIComponent(slug)}`);
+        }} error={mapError} loading={!boundaries && !mapError} /></div>
         <div className="map-selection-row"><span>{selectedDistrict ? `${selectedDistrict.name} selected` : loading ? 'Loading districts…' : 'Select a district boundary'}</span>
           {selectedDistrict && <Link to={`/districts?district=${selectedDistrict.slug}`} className="map-open-link">District Analytics ↗</Link>}
         </div>

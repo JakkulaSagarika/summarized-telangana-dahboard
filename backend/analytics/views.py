@@ -349,6 +349,40 @@ def district_statistics(request, slug):
     })
 
 
+@api_view(['GET'])
+def district_visualizations(request, slug):
+    district = get_object_or_404(District, slug=slug)
+    year = _query_year(request)
+    main_sectors = ('agriculture', 'births_deaths', 'crops_district', 'education', 'health', 'literacy', 'mobility', 'rainfall')
+    sources = SourceDataset.objects.filter(
+        sector__in=main_sectors,
+        scope=SourceDataset.Scope.TELANGANA,
+        status=SourceDataset.Status.IMPORTED,
+        records__district=district,
+    ).distinct()
+    source_level_ids = []
+    if year:
+        eligible_sources = []
+        for source in sources:
+            match = _source_year_match(source, year)
+            if match is not True:
+                continue
+            eligible_sources.append(source)
+            if not source.records.exclude(observation_period__isnull=True).exclude(observation_period='').exists():
+                source_level_ids.append(source.id)
+        sources = SourceDataset.objects.filter(id__in=[source.id for source in eligible_sources])
+    records = DatasetRecord.objects.filter(
+        district=district,
+        source_dataset__in=sources,
+        source_dataset__scope=SourceDataset.Scope.TELANGANA,
+        source_dataset__status=SourceDataset.Status.IMPORTED,
+    )
+    if year:
+        records = records.filter(_record_year_query(year) | Q(source_dataset_id__in=source_level_ids))
+    from .district_visualizations import build_district_visualizations
+    return Response(build_district_visualizations(district, records, _coverage_for_district(district, year=year)))
+
+
 def _administrative_records(unit_type):
     sheet, level = ADMIN_UNIT_SOURCES[unit_type]
     source = SourceDataset.objects.filter(filename__iexact='BirthDeathData.xlsx', sector='births_deaths', scope=SourceDataset.Scope.TELANGANA, status=SourceDataset.Status.IMPORTED).first()

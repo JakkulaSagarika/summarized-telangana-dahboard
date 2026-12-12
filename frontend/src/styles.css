@@ -335,6 +335,46 @@ main { min-height: 480px; }
   background: #fff;
 }
 
+/* District analytics charts reuse the portal's existing green and amber palette. */
+.district-indicator-cards { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.district-indicator-cards article small { line-height: 1.4; }
+.district-chart-panel,.comparison-chart-panel,.ranking-chart-panel { margin: 14px 0; }
+.district-chart-panel h3 { margin: 8px 0 4px; color: #24483e; font: 750 14px Manrope,sans-serif; }
+.district-chart-wrap { width: 100%; min-width: 0; overflow: hidden; }
+.comparison-filters,.ranking-filters { align-items: flex-start; justify-content: flex-start; flex-wrap: wrap; }
+.comparison-filters label,.ranking-filters label { min-width: 180px; }
+.sector-table-toolbar input { min-width: 185px; padding: 9px 11px; border: 1px solid #dce3d9; border-radius: 9px; background: #fff; color: #173f3a; font: 600 11px Manrope,sans-serif; }
+.comparison-multi-filters { display: grid; grid-template-columns: minmax(280px,1.1fr) minmax(280px,1fr); gap: 12px; }
+.comparison-selection-group { min-width: 0; margin: 0; padding: 11px; border: 1px solid #e5e8de; border-radius: 12px; background: #fff; }
+.comparison-selection-group legend { padding: 0 5px; color: #315b4a; font: 750 11px Manrope,sans-serif; }
+.comparison-selection-group legend small { display: block; margin-top: 3px; color: #7a8980; font: 500 9px 'DM Sans',sans-serif; }
+.comparison-district-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.comparison-district-picker select,.comparison-indicator-control select { min-width: 145px; max-width: 100%; padding: 7px 9px; border: 1px solid #dce3d9; border-radius: 8px; background: #fff; color: #173f3a; font: 600 10px 'DM Sans',sans-serif; }
+.comparison-district-picker button,.comparison-selected-districts button { padding: 6px 9px; border: 1px solid #dce3d9; border-radius: 8px; background: #fff; color: #315b4a; font: 650 9px 'DM Sans',sans-serif; cursor: pointer; }
+.comparison-district-picker button:disabled { opacity: .45; cursor: default; }
+.comparison-selected-districts,.comparison-sector-toggles,.comparison-radar-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.comparison-selected-districts > span,.comparison-radar-legend > span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid #e7e9e1; border-radius: 999px; background: #fbfcf9; color: #34534b; font: 600 9px 'DM Sans',sans-serif; }
+.comparison-selected-districts i,.comparison-radar-legend i,.comparison-radar-tooltip-row i { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; }
+.comparison-selected-districts button { margin: -2px -3px -2px 2px; padding: 1px 5px; font-size: 13px; }
+.comparison-sector-toggles label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 6px 8px; border: 1px solid #e4e8df; border-radius: 999px; background: #fff; color: #53675d; font: 600 9px 'DM Sans',sans-serif; cursor: pointer; }
+.comparison-sector-toggles label.is-selected { border-color: #9fc7b6; background: #eff7f1; color: #245d4e; }
+.comparison-sector-toggles input { width: 12px; height: 12px; min-width: 12px; margin: 0; accent-color: #287c70; }
+.comparison-indicator-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 8px; margin: 12px 0; }
+.comparison-indicator-control { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 10px; border: 1px solid #e8e5da; border-radius: 11px; background: #fff; }
+.comparison-indicator-control > strong { color: #315b4a; font: 750 10px Manrope,sans-serif; }
+.comparison-indicator-control label { display: grid; gap: 4px; color: #6d7a72; font: 600 9px 'DM Sans',sans-serif; }
+.comparison-indicator-control small { color: #77857d; font: 500 9px/1.5 'DM Sans',sans-serif; }
+.comparison-chart-panel { padding: 15px; }
+.comparison-radar-wrap { width: 100%; height: clamp(330px,52vw,560px); min-width: 0; }
+.comparison-radar-legend { margin: 2px 0 4px; }
+.comparison-radar-tooltip { max-width: 300px; padding: 10px; border: 1px solid #e0e7dc; border-radius: 10px; background: #fff; box-shadow: 0 5px 20px #253f351a; color: #315b4a; font: 600 10px 'DM Sans',sans-serif; }
+.comparison-radar-tooltip > strong { display: block; margin-bottom: 7px; font: 750 11px Manrope,sans-serif; }
+.comparison-radar-tooltip-row { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid #eef0e9; }
+.comparison-radar-tooltip-row span { display: flex; align-items: center; gap: 5px; }
+.comparison-radar-tooltip-row small { color: #6e7e74; font: 500 9px/1.4 'DM Sans',sans-serif; }
+.comparison-detail-table { min-width: 1050px; }
+@media (max-width: 760px) { .district-indicator-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }.comparison-filters label,.ranking-filters label { width: 100%; }.comparison-multi-filters { grid-template-columns: minmax(0,1fr); }.comparison-district-picker select { flex: 1 1 100%; }.comparison-radar-wrap { height: 390px; } }
+
 .sector-data-table {
   width: 100%;
   border-collapse: separate;
