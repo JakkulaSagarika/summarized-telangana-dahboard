@@ -6,6 +6,7 @@ import DistrictAnalytics from './pages/DistrictAnalytics.jsx';
 import Places from './pages/Places.jsx';
 import Comparison from './pages/Comparison.jsx';
 import Rankings from './pages/Rankings.jsx';
+import SectorConnections from './pages/SectorConnections.jsx';
 
 const nav = [
   ['/', 'Home'],
@@ -38,7 +39,7 @@ export default function App() {
       <Route path="/places" element={<Places />} />
       <Route path="/comparison" element={<Comparison />} />
       <Route path="/rankings" element={<Rankings />} />
-      <Route path="/sector-connections" element={<section className="welcome"><p className="eyebrow">Telangana · Sector connections</p><h2>Sector Connections</h2><p className="intro">The sector connections explorer is coming soon.</p><Link to="/">Return to the dashboard →</Link></section>} />
+      <Route path="/sector-connections" element={<SectorConnections />} />
       <Route path="/reports" element={<section className="welcome"><p className="eyebrow">Telangana · Reports</p><h2>Reports</h2><p className="intro">Report views are ready to be added as validated sector outputs become available.</p></section>} />
       <Route path="*" element={<MainDashboard year={year} setYear={setYear} onYearsChange={mergeYears} showVisualizations />} />
     </Routes></main>

@@ -89,6 +89,19 @@ function currentCoverage(district, sector, year) {
     .reduce((sum, entry) => sum + (Number(entry.record_count) || 0), 0);
 }
 
+function isFiniteValue(value) {
+  return value !== null && value !== undefined && value !== ''
+    && !(typeof value === 'string' && value.trim() === '')
+    && Number.isFinite(Number(value));
+}
+
+function hasValidRainfallAgricultureObservations(visualizations) {
+  return (visualizations?.agriculture_climate?.periods || []).some((period) =>
+    (period.rows || []).some((row) => row.district
+      && [row.rainfall, row.production, row.crop_area].every(isFiniteValue)
+      && Number(row.rainfall) >= 0 && Number(row.production) >= 0 && Number(row.crop_area) > 0));
+}
+
 function MapBounds({ data }) {
   const map = useMap();
   useEffect(() => {
@@ -133,7 +146,7 @@ function LoadingPanel({ children }) {
   return <div className="dashboard-empty" role="status">{children}</div>;
 }
 
-function SectorConstellation() {
+function SectorConstellation({ comparisonAvailability }) {
   const navigate = useNavigate();
   const [selectedSector, setSelectedSector] = useState(null);
   const cx = 180;
@@ -143,8 +156,8 @@ function SectorConstellation() {
     return { ...sector, x: cx + Math.cos(angle) * 132, y: cy + Math.sin(angle) * 143 };
   });
   const comparisons = [
-    { from: 'rainfall', to: 'agriculture', type: 'supported', label: 'Supported comparison: Rainfall and Agriculture. Select either sector, then activate the other to open its analytics.' },
-    { from: 'education', to: 'literacy', type: 'supported', label: 'Supported comparison: Education and Literacy. Select either sector, then activate the other to open its analytics.' },
+    ...(comparisonAvailability.rainfallAgriculture ? [{ from: 'rainfall', to: 'agriculture', type: 'supported', label: 'Supported comparison: Rainfall and Agriculture. Select either sector, then activate the other to open its analytics.' }] : []),
+    ...(comparisonAvailability.educationLiteracy ? [{ from: 'education', to: 'literacy', type: 'supported', label: 'Supported comparison: Education and Literacy. Select either sector, then activate the other to open its analytics.' }] : []),
     { from: 'rainfall', to: 'crop_analytics', type: 'potential', label: 'Potential comparison only: Rainfall and Crop Analytics. Reporting periods and district coverage need validation; no comparison is established.' },
   ];
   const supportedPartners = selectedSector
@@ -497,6 +510,15 @@ export default function MainDashboard({ year, setYear, onYearsChange, showVisual
     return { sector, counts, covered: counts.filter((value) => value > 0).length, records: counts.reduce((sum, value) => sum + value, 0) };
   }), [districts, year]);
   const sectorSources = (sector) => getSources(stats, sector.sourceKey);
+  const educationDistrictNames = new Set(districts
+    .filter((district) => currentCoverage(district, dashboardSectors[1], year) > 0)
+    .map((district) => district.name));
+  const literacyDistrictNames = new Set(literacyRows.map((row) => row.name));
+  const comparisonAvailability = {
+    rainfallAgriculture: hasValidRainfallAgricultureObservations(homeVisualizations),
+    educationLiteracy: educationMetric(sectorSources(dashboardSectors[1])) !== null
+      && [...educationDistrictNames].some((name) => literacyDistrictNames.has(name)),
+  };
   const selectedDistrict = districts.find((district) => district.slug === selectedSlug);
   const administrative = Object.fromEntries((admin?.results || []).map((item) => [item.entity_type, item]));
   const adminKpis = [
@@ -567,7 +589,7 @@ export default function MainDashboard({ year, setYear, onYearsChange, showVisual
     <section className="dashboard-three-column" aria-label="Telangana state overview">
       <article className="three-column-panel constellation-panel">
         <SectionHeading eyebrow="Explore connected sectors" title="Sector Constellation" />
-        <SectorConstellation />
+        <SectorConstellation comparisonAvailability={comparisonAvailability} />
         <Link className="sector-connections-link" to="/sector-connections">Explore All Sector Connections →</Link>
       </article>
 
