@@ -39,6 +39,77 @@ def _district_births():
     return sorted(rows, key=lambda row: (-row['total'], row['district']))
 
 
+def _district_deaths():
+    records = DatasetRecord.objects.filter(
+        source_dataset__sector='births_deaths',
+        source_dataset__scope=SourceDataset.Scope.TELANGANA,
+        source_dataset__status=SourceDataset.Status.IMPORTED,
+        record_type='birth_death',
+        values__entity_level='district',
+        values__event_type='death',
+    ).exclude(district__isnull=True).values_list('district__name', 'values')
+    rows = []
+    for district, values in records.iterator(chunk_size=200):
+        male = _number(values.get('male'))
+        female = _number(values.get('female'))
+        if male is None or female is None or male < 0 or female < 0:
+            continue
+        rows.append({'district': district, 'male': male, 'female': female, 'total': male + female})
+    return sorted(rows, key=lambda row: (-row['total'], row['district']))
+
+
+def _district_education():
+    records = DatasetRecord.objects.filter(
+        source_dataset__sector='education',
+        source_dataset__scope=SourceDataset.Scope.TELANGANA,
+        source_dataset__status=SourceDataset.Status.IMPORTED,
+    ).exclude(district__isnull=True).values_list(
+        'district__name', 'observation_period', 'source_dataset__period_label',
+        'source_dataset__relative_path', 'source_dataset__filename', 'values',
+    )
+    grouped = defaultdict(dict)
+    units = {}
+    for district, observation_period, period_label, source_path, filename, values in records.iterator(chunk_size=500):
+        period = observation_period or values.get('academic_year') or period_label or 'Reporting period not stated'
+        for name, raw in values.items():
+            key_text = name.casefold()
+            if not any(term in key_text for term in ('school', 'enrollment', 'college', 'seat', 'dropout')):
+                continue
+            value = _number(raw)
+            if value is None or value < 0:
+                continue
+            key = (source_path, name, period)
+            grouped[key][district] = grouped[key].get(district, 0) + value
+            units[key] = 'Seats reported' if 'seat' in key_text else 'Enrolments reported' if 'enrollment' in key_text else 'Institutions reported' if any(term in key_text for term in ('school', 'college')) else 'Source-reported count'
+    return [
+        {'key': f'{source}|{metric}|{period}', 'metric': metric, 'period': period, 'unit': units[(source, metric, period)],
+         'source': source.split('/')[-1], 'rows': [{'district': name, 'value': value} for name, value in sorted(values.items())]}
+        for (source, metric, period), values in sorted(grouped.items())
+    ]
+
+
+def _district_crop_matrix():
+    records = DatasetRecord.objects.filter(
+        source_dataset__sector='crops_district',
+        source_dataset__scope=SourceDataset.Scope.TELANGANA,
+        source_dataset__status=SourceDataset.Status.IMPORTED,
+    ).exclude(district__isnull=True).values_list('district__name', 'source_dataset__relative_path', 'values')
+    grouped = defaultdict(dict)
+    for district, source, values in records.iterator(chunk_size=200):
+        for field, raw in values.items():
+            if field.casefold() in ('district', 'districts', 'year', 'season'):
+                continue
+            value = _number(raw)
+            if value is not None and value >= 0:
+                grouped[(source, field)][district] = grouped[(source, field)].get(district, 0) + value
+    return [
+        {'key': f'{source}|{field}', 'metric': field, 'period': 'Reporting period not stated',
+         'unit': 'Source unit not stated', 'source': source.split('/')[-1],
+         'rows': [{'district': name, 'value': value} for name, value in sorted(values.items())]}
+        for (source, field), values in sorted(grouped.items())
+    ]
+
+
 def _district_literacy():
     records = DatasetRecord.objects.filter(
         source_dataset__sector='literacy',
@@ -200,7 +271,7 @@ def _agriculture_climate():
 
 
 def build_dashboard_visualizations():
-    cached = cache.get('telangana-home-visualizations-v1')
+    cached = cache.get('telangana-home-visualizations-v3')
     if cached is not None:
         return cached
     worker_source = SourceDataset.objects.filter(
@@ -228,15 +299,19 @@ def build_dashboard_visualizations():
             ev_period = f'April {match.group(1)}' if match else None
     result = {
         'birth_registrations_by_sex': _district_births(),
+        'death_registrations_by_sex': _district_deaths(),
         'literacy_by_district': _district_literacy(),
+        'education_indicators_by_district': _district_education(),
+        'crop_matrix_by_district': _district_crop_matrix(),
         'agriculture_climate': _agriculture_climate(),
         'health_observations_by_district': {'rows': health_rows, 'total_source_rows': health_total},
         'construction_worker_registrations': worker_count,
         'construction_worker_unclassified_rows': worker_unclassified,
         'construction_worker_period': worker_source.period_label if worker_source else None,
+        'construction_worker_source': worker_source.relative_path if worker_source else None,
         'health_period': health_period,
         'ev_station_source': ev_source.relative_path if ev_source else None,
         'ev_station_period': ev_period,
     }
-    cache.set('telangana-home-visualizations-v1', result, 3600)
+    cache.set('telangana-home-visualizations-v3', result, 3600)
     return result
